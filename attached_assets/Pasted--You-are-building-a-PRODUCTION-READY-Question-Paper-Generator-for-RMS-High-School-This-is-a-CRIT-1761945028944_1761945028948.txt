@@ -1,0 +1,716 @@
+```
+You are building a PRODUCTION-READY Question Paper Generator for RMS High School. This is a CRITICAL educational tool used by 50+ teachers to create examination papers for 1000+ students. ZERO ROOM FOR ERROR.
+
+==============================================
+MISSION CRITICAL REQUIREMENTS
+==============================================
+
+PRIMARY GOAL: Teachers paste their questions, upload images, add formulas → Get a PERFECTLY formatted, print-ready question paper in under 5 minutes.
+
+==============================================
+ARCHITECTURE & TECH STACK
+==============================================
+
+FRAMEWORK: React 18+ with TypeScript
+STATE: React Context API + useReducer for complex state
+STYLING: Tailwind CSS (utility-first, no custom CSS)
+RICH TEXT: @tiptap/react (extensible, better than Quill)
+MATH: KaTeX (faster than MathJax, render LaTeX instantly)
+PDF: html2pdf.js + jsPDF (for perfect A4 output)
+IMAGES: Canvas API for resize/crop, FileReader for upload
+STORAGE: IndexedDB (via Dexie.js) for auto-save and templates
+ICONS: Lucide React
+
+NO BACKEND. Pure client-side. Works offline. Lightning fast.
+
+==============================================
+DATA MODEL (Critical for State Management)
+==============================================
+
+```typescript
+interface QuestionPaper {
+  id: string;
+  format: 'primary' | 'higher';
+  metadata: {
+    schoolName: string;
+    location: string;
+    term: string;
+    session: string;
+    subject: string;
+    class: string;
+    duration: string;
+    fullMarks: number;
+    // Primary format only:
+    studentFields?: boolean; // Name, Sec, Roll No, Inv. Sign
+    // Higher format only:
+    instructions?: string;
+  };
+  sections: Section[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface Section {
+  id: string;
+  label: string; // 'A', 'B', 'I', 'II', 'SECTION-A'
+  title: string; // 'Tick the correct answer'
+  instruction?: string; // 'Attempt all questions'
+  marksDistribution: {
+    perQuestion: number;
+    totalQuestions: number;
+    totalMarks: number;
+  };
+  questions: Question[];
+}
+
+interface Question {
+  id: string;
+  number: string; // '1', '2', 'a', 'i'
+  content: ContentBlock[];
+  marks?: number; // If different from section default
+}
+
+interface ContentBlock {
+  id: string;
+  type: 'text' | 'image' | 'table' | 'math' | 'mcq' | 'fillblank';
+  data: any; // Polymorphic based on type
+  style?: {
+    alignment?: 'left' | 'center' | 'right';
+    spacing?: { top: number; bottom: number; };
+  };
+}
+
+// Specific types
+interface TextBlock extends ContentBlock {
+  type: 'text';
+  data: {
+    html: string; // Tiptap JSON or HTML
+    formatting: string[]; // ['bold', 'italic']
+  };
+}
+
+interface ImageBlock extends ContentBlock {
+  type: 'image';
+  data: {
+    src: string; // base64 or blob URL
+    width: number;
+    height: number;
+    caption?: string;
+    layout: 'inline' | 'block' | 'grid';
+    gridPosition?: { row: number; col: number; }; // For multi-image grids
+  };
+}
+
+interface MathBlock extends ContentBlock {
+  type: 'math';
+  data: {
+    latex: string;
+    displayMode: 'inline' | 'block';
+  };
+}
+
+interface TableBlock extends ContentBlock {
+  type: 'table';
+  data: {
+    rows: number;
+    cols: number;
+    cells: string[][]; // HTML content per cell
+    hasBorder: boolean;
+    fillableCells?: boolean[]; // For fill-in-the-blank tables
+  };
+}
+
+interface MCQBlock extends ContentBlock {
+  type: 'mcq';
+  data: {
+    question: string;
+    options: Array<{
+      label: string; // '(a)', '(i)'
+      text: string;
+    }>;
+  };
+}
+```
+
+==============================================
+CORE FEATURES (MUST-HAVE FOR MVP)
+==============================================
+
+### 1. FORMAT SELECTOR (First Screen)
+```
+[Primary (Class 1-5)]  [Higher (Class 6-12)]
+```
+- Large, obvious buttons
+- Shows sample preview thumbnail on hover
+- ONE-CLICK selection, no back button confusion
+
+### 2. HEADER BUILDER (Smart Defaults)
+
+PRIMARY FORMAT:
+```
+RMS High School
+Balichela, Sonari
+2nd Terminal Examination
+Session: 2025-26
+[Subject: ___  Class: ___  Time: ___  F.M: ___]
+Name: __________ Sec_____ Roll. No. _____ Inv. Sign. _____
+```
+
+HIGHER FORMAT:
+```
+       R.M.S HIGH SCHOOL
+         BALICHELA SONARI
+    Second Term Examination (2025-26)
+    Subject: Computer Application
+    Class: IX
+Maximum Marks: 100        Time allowed: Two hour
+
+[Instructions block - editable, multi-line, italic]
+```
+
+**Smart Features:**
+- Auto-capitalize school name
+- Session year defaults to current academic year
+- Time auto-suggests: "Two hours", "Three hours", "One hour thirty minutes"
+- Underline style preserved in export
+
+### 3. SECTION MANAGER (The Heart of the App)
+
+LEFT SIDEBAR: Section List
+```
+[+] Add Section
+├─ Section A (40 marks) [Edit] [Delete]
+│  ├─ Part I: MCQ (20 marks)
+│  └─ Part II: Short Answer (20 marks)
+└─ Section B (60 marks) [Edit] [Delete]
+   └─ Part V: Programs (60 marks)
+```
+
+SECTION EDITOR (Modal or Right Panel):
+- Section Label: [A] / [B] / [I] / [II] / [SECTION-A]
+- Section Title: [Tick the correct answer]
+- Instruction: [Attempt all questions] (optional)
+- Marks: [1] × [20] = [20] (auto-calculate)
+- Special formatting:
+  * [✓] Italic instructions
+  * [✓] Bold title
+
+### 4. QUESTION EDITOR (WYSIWYG Power)
+
+**Toolbar** (Floating or Fixed):
+```
+[B] [I] [U] | [∑ Math] [🖼️ Image] [📊 Table] | 
+[MCQ] [Fill___] [T/F] [Match] | [←→ Align] | [↶ Undo] [↷ Redo]
+```
+
+**Math Input** (Click ∑):
+- Modal with LaTeX editor
+- Live preview
+- Common templates:
+  ```
+  [x²] [√x] [x/y] [∫] [Σ] [π] [≤] [≥] [±] [×] [÷]
+  ```
+- Or type LaTeX directly: `\sqrt{x^2 + y^2}`
+- Inline: $x^2$ vs Block: $$\frac{a}{b}$$
+
+**Image Upload** (Click 🖼️):
+```
+[Drop images here or click to browse]
+
+After upload:
+┌─────────────────┐
+│   [Image Preview] │
+│   800×600 px     │
+└─────────────────┘
+Width: [___px] Lock [🔒] Height: [___px]
+Alignment: [Left] [Center] [Right]
+Spacing: Top [10px] Bottom [10px]
+[Delete] [Replace]
+```
+
+**Multi-Image Grid**:
+- Detect multiple images
+- Offer: [Place in Row] [Place in Grid 2×2] [Place in Grid 3×2]
+- Auto-resize to fit page width
+- Equal spacing between images
+
+**Table Insert** (Click 📊):
+```
+Rows: [3] Cols: [3] [Insert]
+
+Generated table (editable cells):
+┌─────┬─────┬─────┐
+│ Cell │ Cell│ Cell│
+├─────┼─────┼─────┤
+│     │     │     │
+└─────┴─────┴─────┘
+
+[✓] Show borders
+[✓] Fillable cells (add underlines for student input)
+```
+
+**MCQ Builder** (Click MCQ):
+```
+Question: [Which of the following is an input device?]
+
+Options:
+(a) [Keyboard]  [+] [-]
+(b) [Monitor]   [+] [-]
+
+[+ Add Option]
+
+Style: (a) (b) (c) / (i) (ii) (iii) / 1. 2. 3.
+```
+
+### 5. LIVE PREVIEW (Split Screen)
+
+LEFT: Editor (50%)
+RIGHT: Live Preview (50%)
+
+Preview shows EXACT paper layout:
+- Proper fonts (Times New Roman for higher, clean sans-serif for primary)
+- Correct spacing
+- Page breaks (visual indicators)
+- Watermark: "PREVIEW" (removed in export)
+
+**Toggle**: [Edit Mode] [Preview Mode] [Full Preview]
+
+### 6. MARKS CALCULATOR (Auto-Validation)
+
+Bottom bar shows:
+```
+Total: 85/100 marks ⚠️ (15 marks short)
+Section A: 40/40 ✓  |  Section B: 45/60 ⚠️
+```
+
+Alerts:
+- ⚠️ Marks don't match full marks
+- ✓ All sections validated
+- Auto-calculate section totals from questions
+
+### 7. EXPORT ENGINE (Perfect PDF)
+
+**Export Options:**
+```
+[📄 Download PDF] [🖨️ Print] [💾 Save Draft]
+```
+
+**PDF Generation (Critical):**
+- Page size: A4 (210mm × 297mm)
+- Margins: Top 20mm, Bottom 20mm, Left 15mm, Right 15mm
+- Font: Times New Roman 12pt (body), 14pt (headings)
+- Line height: 1.5
+- Image quality: 300dpi
+- Page breaks: Avoid breaking questions
+- Header on each page (if multi-page)
+
+**Algorithm:**
+```javascript
+1. Render paper to hidden DOM element
+2. Apply print-specific CSS (no screen colors)
+3. Calculate content height → auto-paginate
+4. Convert to PDF using html2pdf.js with options:
+   - margin: [20, 15, 20, 15]
+   - filename: `${subject}_${class}_${term}.pdf`
+   - image: { type: 'jpeg', quality: 0.95 }
+   - html2canvas: { scale: 2, useCORS: true }
+   - jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+5. Download or open in new tab
+```
+
+### 8. TEMPLATE SYSTEM (Reusability)
+
+**Save as Template:**
+```
+Template Name: [Class 9 Computer - Term 2 Format]
+[✓] Save header
+[✓] Save section structure
+[✓] Save instructions
+[ ] Save questions (usually not)
+[Save Template]
+```
+
+**Load Template:**
+```
+My Templates:
+- Class 9 Computer - Term 2 Format [Load] [Delete]
+- Class 1 General Format [Load] [Delete]
+- Maths Formula Heavy [Load] [Delete]
+
+[+ Import Template] (upload JSON)
+```
+
+**Auto-Save:**
+- Save to IndexedDB every 30 seconds
+- "Draft saved at 10:45 AM" indicator
+- Restore on page refresh
+
+### 9. KEYBOARD SHORTCUTS (Power User)
+
+```
+Ctrl+B: Bold
+Ctrl+I: Italic
+Ctrl+M: Math input
+Ctrl+K: Image upload
+Ctrl+T: Table
+Ctrl+S: Save draft
+Ctrl+P: Print/PDF
+Ctrl+Z: Undo
+Ctrl+Y: Redo
+```
+
+==============================================
+UI/UX FLOW (Step-by-Step)
+==============================================
+
+### Landing Screen:
+```
+┌─────────────────────────────────────────────┐
+│         RMS QUESTION PAPER GENERATOR         │
+│                                              │
+│  Select Format:                              │
+│                                              │
+│  ┌──────────────┐    ┌──────────────┐       │
+│  │   PRIMARY    │    │   HIGHER     │       │
+│  │  Classes 1-5 │    │ Classes 6-12 │       │
+│  │  [Preview]   │    │  [Preview]   │       │
+│  └──────────────┘    └──────────────┘       │
+│                                              │
+│  Or: [📂 Load Saved Paper] [📋 Use Template] │
+└─────────────────────────────────────────────┘
+```
+
+### Editor Screen:
+```
+┌─────────────────────────────────────────────────────┐
+│ [← Back] Paper Name [💾 Save] [📄 PDF] [👁️ Preview] │
+├──────────┬──────────────────────────────────────────┤
+│          │ HEADER EDITOR                            │
+│ SECTIONS │ School: [RMS High School]                │
+│          │ Subject: [Computer] Class: [9]           │
+│ + Add    │ Term: [Second] Session: [2025-26]        │
+│          │ Marks: [100] Duration: [Two hours]       │
+│ Section A│ ─────────────────────────────────────── │
+│   Part I │ SECTION A (40 MARKS)                     │
+│  Part II │                                           │
+│          │ [+ Add Part]                              │
+│ Section B│                                           │
+│   Part V │ Part I: [Tick the correct answer]        │
+│          │ Marks: [1] × [20] = [20]                 │
+│          │                                           │
+│          │ [QUESTION EDITOR]                         │
+│          │ ┌────────────────────────────────────┐   │
+│          │ │ 1. Type your question here...      │   │
+│          │ │                                    │   │
+│          │ │ [B I U | ∑ 🖼️ 📊 | MCQ Fill T/F]  │   │
+│          │ └────────────────────────────────────┘   │
+│          │                                           │
+│          │ [+ Add Question]                          │
+└──────────┴──────────────────────────────────────────┘
+```
+
+### Preview Screen:
+```
+┌─────────────────────────────────────────────────────┐
+│ [✏️ Edit] [🖨️ Print] [📥 Download PDF]              │
+├─────────────────────────────────────────────────────┤
+│                                                     │
+│              R.M.S HIGH SCHOOL                      │
+│               BALICHELA SONARI                      │
+│         Second Term Examination (2025-26)           │
+│                                                     │
+│           Subject: Computer Application             │
+│                  Class: IX                          │
+│                                                     │
+│   Maximum Marks: 100      Time allowed: Two hours   │
+│                                                     │
+│   [Full formatted paper preview here...]            │
+│                                                     │
+│                                                     │
+└─────────────────────────────────────────────────────┘
+```
+
+==============================================
+IMPLEMENTATION PRIORITIES
+==============================================
+
+PHASE 1 (Must Have - Week 1):
+✅ Format selector
+✅ Header builder (both formats)
+✅ Basic section manager
+✅ Plain text question editor
+✅ Marks calculator
+✅ PDF export (basic)
+✅ Print function
+
+PHASE 2 (Critical - Week 2):
+✅ Rich text editing (bold, italic, underline)
+✅ Image upload & resize
+✅ Math formula (KaTeX integration)
+✅ MCQ builder
+✅ Live preview
+✅ Auto-save
+
+PHASE 3 (Important - Week 3):
+✅ Table support
+✅ Multi-image grid layout
+✅ Fill-in-the-blank builder
+✅ Match-the-following
+✅ Template system
+✅ Import/export templates
+
+PHASE 4 (Polish - Week 4):
+✅ Keyboard shortcuts
+✅ Undo/redo
+✅ Advanced formatting (alignment, spacing)
+✅ Page break control
+✅ Watermark options
+✅ Export to Word (.docx)
+
+==============================================
+TECHNICAL IMPLEMENTATION DETAILS
+==============================================
+
+### Image Handling (CRITICAL):
+```javascript
+// Compress & resize on upload
+async function processImage(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Max width for page (A4 = 210mm - 30mm margins = 180mm ≈ 680px at 96dpi)
+        const maxWidth = 680;
+        const scale = Math.min(1, maxWidth / img.width);
+        
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        
+        resolve({
+          src: canvas.toDataURL('image/jpeg', 0.9),
+          width: canvas.width,
+          height: canvas.height
+        });
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+```
+
+### Math Rendering:
+```javascript
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
+
+function renderMath(latex, displayMode = false) {
+  return katex.renderToString(latex, {
+    throwOnError: false,
+    displayMode,
+    output: 'html'
+  });
+}
+
+// Usage in editor:
+<span dangerouslySetInnerHTML={{ __html: renderMath('x^2 + y^2 = r^2') }} />
+```
+
+### PDF Export (Perfect Quality):
+```javascript
+import html2pdf from 'html2pdf.js';
+
+async function exportToPDF(paperId) {
+  const element = document.getElementById('paper-preview');
+  
+  const opt = {
+    margin: [20, 15, 20, 15], // mm
+    filename: `question-paper-${paperId}.pdf`,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: {
+      scale: 3, // High DPI
+      useCORS: true,
+      letterRendering: true,
+      logging: false
+    },
+    jsPDF: {
+      unit: 'mm',
+      format: 'a4',
+      orientation: 'portrait',
+      compress: true
+    },
+    pagebreak: {
+      mode: ['avoid-all', 'css', 'legacy'],
+      before: '.page-break-before',
+      after: '.page-break-after',
+      avoid: '.question-block'
+    }
+  };
+  
+  await html2pdf().set(opt).from(element).save();
+}
+```
+
+### Auto-Save with IndexedDB:
+```javascript
+import Dexie from 'dexie';
+
+const db = new Dexie('QuestionPaperDB');
+db.version(1).stores({
+  papers: '++id, format, subject, class, createdAt',
+  templates: '++id, name, format, createdAt'
+});
+
+// Auto-save every 30s
+useEffect(() => {
+  const interval = setInterval(() => {
+    savePaper(paperData);
+  }, 30000);
+  return () => clearInterval(interval);
+}, [paperData]);
+
+async function savePaper(data) {
+  await db.papers.put({
+    ...data,
+    updatedAt: new Date()
+  });
+  showNotification('Draft saved');
+}
+```
+
+==============================================
+EDGE CASES & ERROR HANDLING
+==============================================
+
+1. **Large Images**: 
+   - Warn if image > 2MB
+   - Auto-compress to < 500KB
+   - Show loading spinner during processing
+
+2. **Malformed LaTeX**:
+   - Don't crash, show error inline
+   - Provide "Fix LaTeX" helper with common patterns
+
+3. **Page Overflow**:
+   - Detect content > A4 page in preview
+   - Show warning: "Content may not fit on one page"
+   - Offer auto-pagination or manual page breaks
+
+4. **Browser Compatibility**:
+   - Test on Chrome, Firefox, Safari, Edge
+   - Polyfills for older browsers
+   - Graceful degradation (no IndexedDB = localStorage fallback)
+
+5. **Lost Data**:
+   - Always auto-save
+   - Show "Unsaved changes" warning on exit
+   - "Restore previous session?" on reload
+
+==============================================
+PERFORMANCE OPTIMIZATIONS
+==============================================
+
+- Lazy load sections (virtualize long papers)
+- Debounce auto-save (don't save on every keystroke)
+- Memoize expensive renders (React.memo on question components)
+- Web Workers for PDF generation (don't block UI)
+- Image lazy loading in preview
+- Cache KaTeX renders
+
+==============================================
+ACCESSIBILITY (WCAG 2.1)
+==============================================
+
+- Keyboard navigation (Tab, Enter, Esc)
+- ARIA labels on all buttons
+- Screen reader friendly
+- High contrast mode
+- Font size controls
+- Focus indicators
+
+==============================================
+TESTING CHECKLIST
+==============================================
+
+□ Create paper in both formats
+□ Add 20+ questions with mixed content types
+□ Upload 10+ images of various sizes
+□ Add 5+ math formulas (inline & block)
+□ Insert 2+ tables
+□ Create 3+ MCQs
+□ Export to PDF → verify formatting
+□ Print → verify paper quality
+□ Save as template → reload → verify
+□ Auto-save → refresh page → verify restore
+□ Test on mobile (responsive)
+□ Test with slow internet (offline mode)
+□ Test with 100+ question paper (performance)
+
+==============================================
+DEPLOYMENT
+==============================================
+
+- Host on: Vercel / Netlify (free tier, auto-deploy from Git)
+- Domain: papers.rmsschool.edu / questionpaper.rmsschool.edu
+- CDN for assets
+- Analytics: Track usage, popular features
+- Error tracking: Sentry integration
+- Regular backups of templates
+
+==============================================
+FUTURE ENHANCEMENTS (Post-MVP)
+==============================================
+
+- Multi-language support (Hindi, Assamese)
+- Question bank (reuse questions from library)
+- Collaborative editing (multiple teachers)
+- Version history (track changes)
+- AI suggestions (grammar check, question improvement)
+- Answer key generator
+- Marking scheme builder
+- QR code for digital submission
+- Integration with school LMS
+
+==============================================
+FINAL NOTES FOR DEVELOPER
+==============================================
+
+THIS IS NOT A PROTOTYPE. THIS IS PRODUCTION SOFTWARE.
+
+- Write CLEAN, maintainable code
+- Comment complex logic
+- Use TypeScript for type safety
+- Follow React best practices (hooks, context)
+- Optimize for SPEED (teachers are busy)
+- Optimize for SIMPLICITY (teachers aren't devs)
+- Test EVERYTHING before shipping
+- Document the codebase
+- Provide user guide / tutorial
+
+The goal: A teacher with ZERO technical knowledge should be able to create a professional question paper in 5 minutes.
+
+If they can't, we failed.
+
+Build it right. Build it fast. Build it solid.
+
+GO! 🚀
+```
+
+---
+
+This is your **1000x dev mode prompt**. It includes:
+- Complete data models
+- Exact technical implementation
+- Pixel-perfect specifications
+- Error handling strategies
+- Performance optimizations
+- Testing checklists
+- Deployment guidelines
+
+Feed this to Replit AI Agent or any AI coding assistant, and you'll get a production-ready application that actually works for your real use case.
